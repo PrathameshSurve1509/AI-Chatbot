@@ -4,6 +4,9 @@ import com.aichatbot.dto.SignupRequest;
 import com.aichatbot.dto.LoginRequest;
 import com.aichatbot.model.User;
 import com.aichatbot.service.AuthService;
+import com.aichatbot.service.RateLimitService;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,15 +20,37 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final RateLimitService rateLimitService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(
+            AuthService authService,
+            RateLimitService rateLimitService) {
+
         this.authService = authService;
+        this.rateLimitService = rateLimitService;
     }
 
     // Signup API
     @PostMapping("/signup")
-    public ResponseEntity<?> signup(@RequestBody SignupRequest request) {
+    public ResponseEntity<?> signup(
+            @RequestBody SignupRequest request,
+            HttpServletRequest httpRequest) {
 
+        String ipAddress = httpRequest.getRemoteAddr();
+
+        // Apply signup rate limit
+        if (!rateLimitService.allowSignup(ipAddress)) {
+
+            return ResponseEntity
+                    .status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header("Retry-After", "60")
+                    .body(Map.of(
+                            "error",
+                            "Too many signup attempts. Please try again later."
+                    ));
+        }
+
+        // Validate name
         if (request.getName() == null
                 || request.getName().trim().isEmpty()) {
 
@@ -33,6 +58,7 @@ public class AuthController {
                     .body(Map.of("error", "Name is required"));
         }
 
+        // Validate email
         if (request.getEmail() == null
                 || request.getEmail().trim().isEmpty()) {
 
@@ -40,6 +66,7 @@ public class AuthController {
                     .body(Map.of("error", "Email is required"));
         }
 
+        // Validate password
         if (request.getPassword() == null
                 || request.getPassword().length() < 6) {
 
@@ -50,19 +77,26 @@ public class AuthController {
                     ));
         }
 
-        try {
+        if (request.getName().length() > 100
+                || request.getEmail().length() > 254
+                || request.getPassword().getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8
+                ).length > 72) {
 
-            System.out.println("========== SIGNUP DEBUG ==========");
-            System.out.println("Signup request received");
+            return ResponseEntity.badRequest()
+                    .body(Map.of(
+                            "error",
+                            "Input exceeds the allowed length"
+                    ));
+        }
+
+        try {
 
             User user = authService.signup(
                     request.getName(),
                     request.getEmail(),
                     request.getPassword()
             );
-
-            System.out.println("User saved successfully");
-            System.out.println("==================================");
 
             Map<String, Object> response = new HashMap<>();
 
@@ -83,23 +117,36 @@ public class AuthController {
 
         } catch (Exception e) {
 
-            System.err.println("========== SIGNUP ERROR ==========");
-            e.printStackTrace();
-            System.err.println("==================================");
+            System.err.println("Signup failed: "
+                    + e.getClass().getSimpleName());
 
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of(
-                            "error",
-                            "Signup failed. Check backend logs."
-                    ));
+                    .body(Map.of("error", "Signup failed"));
         }
     }
 
     // Login API
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest request) {
+    public ResponseEntity<?> login(
+            @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest) {
 
+        String ipAddress = httpRequest.getRemoteAddr();
+
+        // Apply login rate limit
+        if (!rateLimitService.allowLogin(ipAddress)) {
+
+            return ResponseEntity
+                    .status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header("Retry-After", "60")
+                    .body(Map.of(
+                            "error",
+                            "Too many login attempts. Please try again later."
+                    ));
+        }
+
+        // Validate email
         if (request.getEmail() == null
                 || request.getEmail().trim().isEmpty()) {
 
@@ -107,6 +154,7 @@ public class AuthController {
                     .body(Map.of("error", "Email is required"));
         }
 
+        // Validate password
         if (request.getPassword() == null
                 || request.getPassword().isEmpty()) {
 
@@ -114,42 +162,54 @@ public class AuthController {
                     .body(Map.of("error", "Password is required"));
         }
 
-        User user;
+        if (request.getEmail().length() > 254
+                || request.getPassword().getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8
+                ).length > 72) {
+
+            return ResponseEntity.badRequest()
+                    .body(Map.of(
+                            "error",
+                            "Input exceeds the allowed length"
+                    ));
+        }
 
         try {
 
-            user = authService.login(
+            User user = authService.login(
                     request.getEmail(),
                     request.getPassword()
             );
+
+            String token = authService.generateToken(user);
+
+            Map<String, Object> response = new HashMap<>();
+
+            response.put("message", "Login successful");
+            response.put("id", user.getId());
+            response.put("name", user.getName());
+            response.put("email", user.getEmail());
+            response.put("token", token);
+
+            return ResponseEntity.ok(response);
 
         } catch (IllegalArgumentException e) {
 
             return ResponseEntity
                     .status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("error", e.getMessage()));
+                    .body(Map.of(
+                            "error",
+                            "Invalid email or password"
+                    ));
 
         } catch (Exception e) {
 
-            System.err.println("========== LOGIN ERROR ==========");
-            e.printStackTrace();
-            System.err.println("=================================");
+            System.err.println("Login failed: "
+                    + e.getClass().getSimpleName());
 
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("error", "Login failed"));
         }
-
-        String token = authService.generateToken(user);
-
-        Map<String, Object> response = new HashMap<>();
-
-        response.put("message", "Login successful");
-        response.put("id", user.getId());
-        response.put("name", user.getName());
-        response.put("email", user.getEmail());
-        response.put("token", token);
-
-        return ResponseEntity.ok(response);
     }
 }

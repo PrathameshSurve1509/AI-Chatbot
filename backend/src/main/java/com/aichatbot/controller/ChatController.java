@@ -3,6 +3,7 @@ package com.aichatbot.controller;
 import com.aichatbot.model.ChatMessage;
 import com.aichatbot.repository.ChatMessageRepository;
 import com.aichatbot.service.OllamaService;
+import com.aichatbot.service.RateLimitService;
 
 import org.springframework.security.core.Authentication;
 import org.springframework.http.HttpStatus;
@@ -12,21 +13,26 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 import java.util.UUID;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/chat")
 public class ChatController {
 
+    private static final int MAX_MESSAGE_LENGTH = 4000;
+    private static final int MAX_HISTORY_LENGTH = 12000;
+
     private final OllamaService ollamaService;
     private final ChatMessageRepository chatMessageRepository;
+    private final RateLimitService rateLimitService;
 
     public ChatController(
             OllamaService ollamaService,
-            ChatMessageRepository chatMessageRepository) {
+            ChatMessageRepository chatMessageRepository,
+            RateLimitService rateLimitService) {
 
         this.ollamaService = ollamaService;
         this.chatMessageRepository = chatMessageRepository;
+        this.rateLimitService = rateLimitService;
     }
 
     // Send message to AI
@@ -41,30 +47,50 @@ public class ChatController {
         // Get verified user ID from JWT
         String userId = authentication.getName();
 
+        // Validate message
         if (question == null || question.trim().isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Message cannot be empty");
         }
 
+        if (question.length() > MAX_MESSAGE_LENGTH) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Message cannot exceed 4000 characters");
+        }
+
+        if (chatId != null && chatId.length() > 100) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid chat ID");
+        }
+
+        // Apply AI rate limits
+        if (!rateLimitService.allowChat(userId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "AI usage limit reached. Please try again later.");
+        }
+
         if (chatId == null || chatId.trim().isEmpty()) {
             chatId = UUID.randomUUID().toString();
         }
 
-        // STEP 1: Retrieve authenticated user's previous messages
+        // Retrieve authenticated user's previous messages
         List<ChatMessage> previousMessages =
                 chatMessageRepository
                         .findByUserIdAndChatIdOrderByCreatedAtAsc(
                                 userId, chatId);
 
-        // STEP 2: Determine chat title
+        // Determine chat title
         String chatTitle = previousMessages.stream()
                 .map(ChatMessage::getChatTitle)
                 .filter(title -> title != null && !title.isBlank())
                 .findFirst()
                 .orElse(null);
 
-        // Generate default title if no saved title exists
+        // Generate default title
         if (chatTitle == null) {
 
             String firstMessage = previousMessages.stream()
@@ -77,17 +103,40 @@ public class ChatController {
                     0, Math.min(firstMessage.length(), 25));
         }
 
-        System.out.println("========== CHAT MEMORY DEBUG ==========");
-        System.out.println("Previous messages found: "
-                + previousMessages.size());
-        System.out.println("=======================================");
+        // Build limited conversation history
+        StringBuilder conversation = new StringBuilder();
 
-        // STEP 3: Build conversation history
-        String conversation = previousMessages.stream()
-                .map(msg -> msg.getRole() + ": " + msg.getText())
-                .collect(Collectors.joining("\n"));
+        for (int i = previousMessages.size() - 1; i >= 0; i--) {
 
-        // STEP 4: Build AI prompt
+            ChatMessage message = previousMessages.get(i);
+
+            String entry =
+                    message.getRole() + ": " +
+                    message.getText() + "\n";
+
+            int remaining =
+                    MAX_HISTORY_LENGTH - conversation.length();
+
+            if (remaining <= 0) {
+                break;
+            }
+
+            if (entry.length() > remaining) {
+
+                if (conversation.length() == 0) {
+                    conversation.insert(
+                            0,
+                            entry.substring(0, remaining)
+                    );
+                }
+
+                break;
+            }
+
+            conversation.insert(0, entry);
+        }
+
+        // Build AI prompt
         String prompt =
                 "You are a helpful AI assistant. " +
                 "Use the conversation history to answer questions. " +
@@ -97,7 +146,7 @@ public class ChatController {
                 "\n\nCurrent user message: " + question +
                 "\nAssistant response:";
 
-        // STEP 5: Save current user message
+        // Save current user message
         ChatMessage userMessage = new ChatMessage(
                 chatId,
                 "user",
@@ -109,10 +158,10 @@ public class ChatController {
 
         chatMessageRepository.save(userMessage);
 
-        // STEP 6: Get AI response
+        // Get AI response
         String answer = ollamaService.getAnswer(prompt);
 
-        // STEP 7: Save AI response
+        // Save AI response
         ChatMessage aiMessage = new ChatMessage(
                 chatId,
                 "assistant",
@@ -124,7 +173,7 @@ public class ChatController {
 
         chatMessageRepository.save(aiMessage);
 
-        // STEP 8: Return response
+        // Return response
         return Map.of(
                 "reply", answer,
                 "chatId", chatId,
@@ -153,7 +202,6 @@ public class ChatController {
         String userId = authentication.getName();
         String newTitle = request.get("title");
 
-        // Validate new title
         if (newTitle == null || newTitle.trim().isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -168,20 +216,17 @@ public class ChatController {
                     "Chat title cannot exceed 100 characters");
         }
 
-        // Retrieve only this user's chat messages
         List<ChatMessage> messages =
                 chatMessageRepository
                         .findByUserIdAndChatIdOrderByCreatedAtAsc(
                                 userId, chatId);
 
-        // Verify chat exists and belongs to the user
         if (messages.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
                     "Chat not found");
         }
 
-        // Update title for all messages in this conversation
         for (ChatMessage message : messages) {
             message.setChatTitle(newTitle);
         }
@@ -203,7 +248,6 @@ public class ChatController {
 
         String userId = authentication.getName();
 
-        // Delete only messages belonging to authenticated user
         long deletedCount =
                 chatMessageRepository
                         .deleteByUserIdAndChatId(userId, chatId);
