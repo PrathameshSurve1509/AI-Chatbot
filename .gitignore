@@ -1,0 +1,45 @@
+# Frontend dependencies
+node_modules/
+
+# Build files
+.next/
+out/
+build/
+dist/
+target/
+.vercel/
+*.class
+
+# Secrets and environment variables
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+secrets/
+application-local.properties
+application-secret.properties
+
+# IDE files
+.vscode/
+.idea/
+*.iml
+.settings/
+.classpath
+.project
+
+# Logs
+*.log
+logs/
+
+# Testing
+coverage/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.swp
