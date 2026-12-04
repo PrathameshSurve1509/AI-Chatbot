@@ -5,6 +5,7 @@ import com.aichatbot.service.JwtService;
 
 import jakarta.servlet.DispatcherType;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -27,6 +28,9 @@ public class SecurityConfig {
 
     private final JwtService jwtService;
 
+    @Value("${app.frontend.url:http://localhost:3000}")
+    private String frontendUrl;
+
     public SecurityConfig(JwtService jwtService) {
         this.jwtService = jwtService;
     }
@@ -47,7 +51,6 @@ public class SecurityConfig {
 
             .authorizeHttpRequests(auth -> auth
 
-                    // Allow internal error dispatches
                     .dispatcherTypeMatchers(
                             DispatcherType.ERROR
                     ).permitAll()
@@ -84,7 +87,7 @@ public class SecurityConfig {
                 new CorsConfiguration();
 
         configuration.setAllowedOrigins(
-                List.of("http://localhost:3000"));
+                List.of(frontendUrl));
 
         configuration.setAllowedMethods(
                 List.of("GET", "POST", "PUT",

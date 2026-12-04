@@ -113,7 +113,7 @@ export default function Home() {
         setUserName(currentUser.name || "User");
 
         const response = await fetch(
-          "http://localhost:8080/api/chat/history",
+          `${process.env.NEXT_PUBLIC_API_URL}/api/chat/history`,
           {
             method: "GET",
             headers: {
@@ -208,7 +208,7 @@ export default function Home() {
       setBackendStatus("Connecting...");
 
       const response = await fetch(
-        "http://localhost:8080/api/test"
+        `${process.env.NEXT_PUBLIC_API_URL}/api/test`
       );
 
       if (!response.ok) {
@@ -284,7 +284,7 @@ export default function Home() {
 
     try {
       const response = await fetch(
-        "http://localhost:8080/api/chat",
+        `${process.env.NEXT_PUBLIC_API_URL}/api/chat`,
         {
           method: "POST",
           headers: {
@@ -393,7 +393,7 @@ export default function Home() {
 
     try {
       const response = await fetch(
-        `http://localhost:8080/api/chat/${encodeURIComponent(renameChatId)}/rename`,
+        `${process.env.NEXT_PUBLIC_API_URL}/api/chat/${encodeURIComponent(renameChatId)}/rename`,
         {
           method: "PUT",
           headers: {
@@ -478,7 +478,7 @@ export default function Home() {
 
     try {
       const response = await fetch(
-        `http://localhost:8080/api/chat/${encodeURIComponent(deleteChatId)}`,
+        `${process.env.NEXT_PUBLIC_API_URL}/api/chat/${encodeURIComponent(deleteChatId)}`,
         {
           method: "DELETE",
           headers: {

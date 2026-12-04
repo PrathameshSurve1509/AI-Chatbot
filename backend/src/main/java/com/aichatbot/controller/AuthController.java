@@ -14,7 +14,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin(origins = "http://localhost:3000")
 public class AuthController {
 
     private final AuthService authService;
@@ -52,11 +51,18 @@ public class AuthController {
         }
 
         try {
+
+            System.out.println("========== SIGNUP DEBUG ==========");
+            System.out.println("Signup request received");
+
             User user = authService.signup(
                     request.getName(),
                     request.getEmail(),
                     request.getPassword()
             );
+
+            System.out.println("User saved successfully");
+            System.out.println("==================================");
 
             Map<String, Object> response = new HashMap<>();
 
@@ -74,6 +80,19 @@ public class AuthController {
             return ResponseEntity
                     .status(HttpStatus.CONFLICT)
                     .body(Map.of("error", e.getMessage()));
+
+        } catch (Exception e) {
+
+            System.err.println("========== SIGNUP ERROR ==========");
+            e.printStackTrace();
+            System.err.println("==================================");
+
+            return ResponseEntity
+                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of(
+                            "error",
+                            "Signup failed. Check backend logs."
+                    ));
         }
     }
 
@@ -98,6 +117,7 @@ public class AuthController {
         User user;
 
         try {
+
             user = authService.login(
                     request.getEmail(),
                     request.getPassword()
@@ -108,9 +128,18 @@ public class AuthController {
             return ResponseEntity
                     .status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", e.getMessage()));
+
+        } catch (Exception e) {
+
+            System.err.println("========== LOGIN ERROR ==========");
+            e.printStackTrace();
+            System.err.println("=================================");
+
+            return ResponseEntity
+                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("error", "Login failed"));
         }
 
-        // Generate JWT token after successful login
         String token = authService.generateToken(user);
 
         Map<String, Object> response = new HashMap<>();
